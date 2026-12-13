@@ -1,1 +1,1 @@
-# apk-slayer
+"Android Reverse Engineering Tool for Researchers"
