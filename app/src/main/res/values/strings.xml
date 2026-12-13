@@ -1,1 +1,7 @@
- 
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">APK-Slayer</string>
+    <string name="pick_apk">Select APK</string>
+    <string name="decompile_apk">Analyze APK</string>
+    <string name="status_ready">Ready</string>
+</resources>
