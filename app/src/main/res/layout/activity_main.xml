@@ -1,1 +1,5 @@
- 
+ <LinearLayout>
+    <Button android:id="@+id/btnPick" android:text="🔍 Pick File (.apk/.so/.sh)" />
+    <TextView android:id="@+id/tvResult" android:text="Waiting..." />
+    <ScrollView><TextView android:id="@+id/tvSource"/></ScrollView>
+</LinearLayout>
