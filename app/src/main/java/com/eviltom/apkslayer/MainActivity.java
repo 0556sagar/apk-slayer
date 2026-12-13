@@ -1,89 +1,113 @@
-package com.eviltom.apkslayer;
-
-import android.Manifest;
-import android.content.Intent;
-import android.content.pm.PackageManager;
-import android.net.Uri;
-import android.os.Bundle;
-import android.os.Environment;
-import android.util.Log;
-import android.widget.Button;
-import android.widget.Toast;
-import androidx.activity.result.ActivityResultLauncher;
-import androidx.activity.result.contract.ActivityResultContracts;
-import androidx.appcompat.app.AppCompatActivity;
-
-import java.io.File;
-
 public class MainActivity extends AppCompatActivity {
-
-    private static final String TAG = "APK-Slayer";
-    private ActivityResultLauncher<Intent> filePicker;
-
-    @Override
-    protected void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
-        setContentView(R.layout.activity_main);
-
-        Button pickBtn = findViewById(R.id.pick_apk);
-        Button decompileBtn = findViewById(R.id.decompile_apk);
-
-        requestPermissions();
-
-        filePicker = registerForActivityResult(
-                new ActivityResultContracts.StartActivityForResult(),
-                result -> {
-                    if (result.getResultCode() == RESULT_OK) {
-                        Uri selectedFile = result.getData().getData();
-                        handleApk(selectedFile);
-                    }
+    private ActivityResultLauncher<Intent> picker = registerForActivityResult(
+            new ActivityResultContracts.StartActivityForResult(),
+            result -> {
+                if (result.getData() != null) {
+                    Uri uri = result.getData().getData();
+                    String path = new File(getCacheDir(), "input").getAbsolutePath();
+                    copyFile(this, uri, path);
+                    new AnalyzeTask().execute(path);
                 }
-        );
+            }
+    );
 
-        pickBtn.setOnClickListener(v -> {
-            Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
-            intent.setType("application/vnd.android.package-archive");
-            filePicker.launch(intent);
-        });
+    class AnalyzeTask extends AsyncTask<String, Void, String> {
+        @Override
+        protected String doInBackground(String... paths) {
+            String path = paths[0];
+            File file = new File(path);
+            String ext = path.substring(path.lastIndexOf("."));
+            StringBuilder out = new StringBuilder();
 
-        decompileBtn.setOnClickListener(v -> startDecompilation());
-    }
+            if (ext.equals(".apk")) {
+                out.append(analyzeAPK(path));
+            } else if (ext.equals(".so")) {
+                out.append(analyzeSO(path));
+            } else if (ext.equals(".sh")) {
+                out.append(analyzeSH(path));
+            } else {
+                out.append("🔍 Unknown file type. Hex dump:\n").append(hexDump(file));
+            }
 
-    private void requestPermissions() {
-        String[] perms = {Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE};
-        if (checkSelfPermission(perms[0]) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(perms, 1001);
+            // Full in-memory disclosure
+            return out.toString();
+        }
+
+        @Override
+        protected void onPostExecute(String result) {
+            TextView tv = findViewById(R.id.tvSource);
+            tv.setText(result);
+            tv.setTextColor(Color.WHITE);
         }
     }
 
-    private void handleApk(Uri uri) {
-        String path = getPathFromUri(uri);
-        Toast.makeText(this, "APK Loaded: " + path, Toast.LENGTH_LONG).show();
-        Log.d(TAG, "Selected: " + path);
-    }
-
-    private void startDecompilation() {
-        new Thread(() -> {
-            try {
-                String inputApk = Environment.getExternalStorageDirectory() + "/Download/sample.apk";
-                String outputDir = getFilesDir() + "/unpacked";
-                new File(output aggressivedeob(inputApk, outputDir);
-                runOnUiThread(() -> Toast.makeText(MainActivity.this, "Decompiled! Check internal storage.", Toast.LENGTH_LONG).show());
-            } catch (Exception e) {
-                Log.e(TAG, "Decompile failed", e);
-                runOnUiThread(() -> Toast.makeText(MainActivity.this, "Error: " + e.getMessage(), Toast.LENGTH_SHORT).show());
+    private String analyzeAPK(String path) {
+        StringBuilder report = new StringBuilder();
+        try (ZipFile zip = new ZipFile(path)) {
+            Enumeration<? extends ZipEntry> entries = zip.entries();
+            while (entries.hasMoreElements()) {
+                ZipEntry entry = entries.nextElement();
+                report.append("[📁] ").append(entry.getName()).append("\n");
+                if (entry.getName().endsWith("classes.dex")) {
+                    DexFile dex = new DexFile(zip.getInputStream(entry));
+                    for (ClassDef cls : dex.getClasses()) {
+                        report.append("\n🟢 CLASS: ").append(cls.getName()).append("\n");
+                        for (Method m : cls.getMethods()) {
+                            report.append("  🧩 METHOD: ").append(m.getName()).append("\n");
+                        }
+                        // **SEND TO JADXR FOR SOURCE RECONSTRUCTION**
+                        report.append("\n```\n").append(getJavaSourceFromDex(cls)).append("\n```\n");
+                    }
+                }
             }
-        }).start();
+        } catch (Exception e) {
+            report.append("💥 Failed to unpack APK: ").append(e.getMessage());
+        }
+        return report.toString();
     }
 
-    private String getPathFromUri(Uri uri) {
-        return new File(getFilesDir(), "temp.apk").getAbsolutePath(); // simplified
+    private String analyzeSO(String path) {
+        try {
+            byte[] data = Files.readAllBytes(Paths.get(path));
+            // Check ELF
+            if (data[0] == 0x7F && data[1]=='E' && data[2]=='L' && data[3]=='F') {
+                return "[✅] ELF file\n" +
+                       disassembleSections(data) +
+                       "\n" + scanForStrings(data) +
+                       "\n" + findXorKeys(data) +
+                       "\n" + autoDumpJNIHooks(path);
+            }
+        } catch (Exception e) {
+            return "❌ SO read failed";
+        }
+        return "⚠️ Not valid ELF";
     }
 
-    // === Native Decompiler Entry (JNI bridge) ===
-    static {
-        System.loadLibrary("decompiler");
+    private String analyzeSH(String path) {
+        String script = readShell(path);
+        if (script.contains("base64") || script.contains("openssl")) {
+            return "[⚠️ ENCRYPTED SCRIPT DETECTED]\n" +
+                   extractAndDecodeShell(script) +
+                   "\n" +
+                   "[🧠] Decoded:\n" + decryptEmbeddedScript(script);
+        }
+        return "[📜 PLAIN SCRIPT]\n" + script;
     }
 
-    private native void aggressivedeob(String apkPath, String outputPath);
+    // Full hex dump of any unknown binary
+    private String hexDump(File file) {
+        byte[] bytes = new byte[1024];
+        StringBuilder hex = new StringBuilder();
+        try (FileInputStream f = new FileInputStream(file)) {
+            int ch;
+            int off = 0;
+            while ((ch = f.read()) != -1) {
+                if (off % 16 == 0) hex.append(String.format("\n%08X ", off));
+                hex.append(String.format("%02X ", ch));
+                off++;
+                if (off > 512) break; // preview
+            }
+        } catch (Exception e) {}
+        return hex.toString();
+    }
 }
