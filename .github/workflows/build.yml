@@ -5,12 +5,19 @@ jobs:
     runs-on: ubuntu-latest
     container: ghcr.io/jefflyy/qiling:latest
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: current
       - name: Build with Gradle
         run: |
+          if [ ! -f gradlew ]; then
+            gradle wrapper
+          fi
           chmod +x gradlew
           ./gradlew build
       - name: Upload APK
-        uses: actions/upload-artifact@v2
+        uses: actions/upload-artifact@v4
         with:
-          path: app/build/outputs/apk/release/*.apk
+          path: app/build/outputs/apk/release/
