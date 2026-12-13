@@ -1,0 +1,16 @@
+name: Build APK-Slayer
+on: [push]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: ghcr.io/jefflyy/qiling:latest
+    steps:
+      - uses: actions/checkout@v3
+      - name: Build with Gradle
+        run: |
+          chmod +x gradlew
+          ./gradlew build
+      - name: Upload APK
+        uses: actions/upload-artifact@v2
+        with:
+          path: app/build/outputs/apk/release/*.apk
